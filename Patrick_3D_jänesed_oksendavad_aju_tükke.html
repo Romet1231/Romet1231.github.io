@@ -1,0 +1,524 @@
+!DOCTYPE html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<title>Patrick 3D</title>
+<meta name="claude:search" content="Patrick 3D on telefonis ja arvutis mängitav 3D-tulistamismäng. Kuri naeratav jänes Patrick tulistab AK-47ga sõbralikke rebaseid ja karusid heinamaal, silmad ja pead lendavad, kuldsed porgandid annavad kolmikpildi. Three.js, sõrmejuhtimine.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+:root{--bg:#8fd3ff;--fg:#fff;color-scheme:dark;box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:"Trebuchet MS",system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:20px;text-shadow:0 2px 0 rgba(0,0,0,.45);pointer-events:none}
+#pw{position:fixed;top:calc(env(safe-area-inset-top,0px) + 40px);left:12px;right:12px;height:6px;pointer-events:none}
+#pwb{height:100%;width:0;background:#ffd23f;border-radius:3px}
+#bub{position:fixed;display:none;background:#fff;border:3px solid #222;border-radius:14px;padding:6px 12px;font-weight:800;font-size:17px;max-width:190px;line-height:1.25;pointer-events:none;z-index:5;word-break:break-word}
+#bub::after{content:"";position:absolute;bottom:-14px;left:12px;border:6px solid transparent;border-top:8px solid #222}
+#bub.l::after{left:auto;right:12px}
+#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,40,20,.55);padding:20px}
+.card{background:#fff8e6;color:#4a2c0a;border-radius:24px;padding:26px 28px;text-align:center;max-width:320px;box-shadow:0 8px 0 #c98b2b,0 16px 30px rgba(0,0,0,.35)}
+.card h1{margin:0 0 6px;font-size:38px;color:#e8731a}
+.card p{margin:8px 0 18px;line-height:1.4;font-size:16px}
+button{font:inherit;font-weight:800;font-size:22px;padding:14px 40px;border:0;border-radius:16px;background:#ff8a1f;color:#fff;box-shadow:0 5px 0 #b85a00;cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 2px 0 #b85a00}
+#bar{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);display:flex;gap:8px;z-index:20}
+#bar input{flex:1;min-width:0;font:inherit;font-size:16px;padding:12px 14px;border-radius:14px;border:3px solid #fff8e6;background:rgba(255,248,230,.95);color:#4a2c0a;outline:none;-webkit-user-select:text;user-select:text}
+#bar button{padding:10px 18px;font-size:18px;border-radius:14px}
+</style>
+</head>
+<body>
+<div id="hud"><span id="sc">0</span><span id="lv"></span></div>
+<div id="pw"><div id="pwb"></div></div>
+<div id="bub"></div>
+<div id="menu"><div class="card">
+  <h1>🐰 Patrick 3D</h1>
+  <p id="msg">Lohista sõrmega Patrickut. Ta tulistab automaatselt ja torkab lähedale jõudvaid loomi suure kahvliga! Käib dramaatiline heavy-metal taustamuusika! Taevast sajab luid, liha ja lima! Korja kuldseid porgandeid, et tulistada kolmekesi.</p>
+  <button id="go">Mängi</button>
+</div></div>
+<div id="bar"><input id="ti" maxlength="60" placeholder="Kirjuta Patricku jutumulli…" autocomplete="off"><button id="tb">Ütle</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),sc=$('sc'),lv=$('lv'),menu=$('menu'),msg=$('msg'),pwb=$('pwb'),bubEl=$('bub');
+const cl=(v,a,b)=>Math.max(a,Math.min(b,v)),rnd=Math.random;
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio||1,2));
+document.body.insertBefore(R.domElement,document.body.firstChild);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8fd3ff);scene.fog=new THREE.Fog(0x8fd3ff,35,90);
+const cam=new THREE.PerspectiveCamera(60,1,.1,200);let X=8;
+function resize(){const w=innerWidth,h=innerHeight,a=w/h;R.setSize(w,h);cam.aspect=a;cam.fov=a<1?80:52;cam.updateProjectionMatrix();X=cl(Math.tan(cam.fov*Math.PI/360)*a*15*.9,4,12)}
+addEventListener('resize',resize);resize();
+scene.add(new THREE.HemisphereLight(0xffffff,0x5a8a4a,.95));
+const sun=new THREE.DirectionalLight(0xffffff,.8);sun.position.set(5,14,8);scene.add(sun);
+
+/* geometry + material helpers */
+const sg=new THREE.SphereGeometry(1,14,10),cg=new THREE.ConeGeometry(1,1,10),bg=new THREE.BoxGeometry(1,1,1),yg=new THREE.CylinderGeometry(1,1,1,10),smg=new THREE.TorusGeometry(.13,.022,6,12,Math.PI),shg=new THREE.CircleGeometry(1,16);
+const mats={},M=c=>mats[c]||(mats[c]=new THREE.MeshLambertMaterial({color:c}));
+const shm=new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.25});
+function S(r,c,sx,sy,sz,x,y,z){const m=new THREE.Mesh(sg,M(c));m.scale.set(r*(sx||1),r*(sy||1),r*(sz||1));m.position.set(x||0,y||0,z||0);return m}
+function Bx(c,sx,sy,sz,x,y,z){const m=new THREE.Mesh(bg,M(c));m.scale.set(sx,sy,sz);m.position.set(x,y,z);return m}
+function shadow(g,r){const s=new THREE.Mesh(shg,shm);s.rotation.x=-Math.PI/2;s.position.y=.03;s.scale.set(r,r,r);g.add(s)}
+
+/* world */
+const gc=document.createElement('canvas');gc.width=gc.height=64;{const x=gc.getContext('2d');x.fillStyle='#4aa85a';x.fillRect(0,0,64,32);x.fillStyle='#3f9b4f';x.fillRect(0,32,64,32)}
+const gt=new THREE.CanvasTexture(gc);gt.wrapS=gt.wrapT=THREE.RepeatWrapping;gt.repeat.set(1,28);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(130,220),new THREE.MeshLambertMaterial({map:gt}));ground.rotation.x=-Math.PI/2;ground.position.z=-40;scene.add(ground);
+for(let i=0;i<220;i++){const c=[0xffffff,0xffe14d,0xff9ec4,0xc9a3ff][i%4],f=S(.13,c,1,.7,1,(rnd()-.5)*34,.08,-60+rnd()*74);scene.add(f)}
+for(let i=0;i<16;i++){const g=new THREE.Group(),s=1+rnd()*.8;g.add(Bx(0x7a4a24,.5,2.2,.5,0,1.1,0));g.add(S(1.6,0x2f8a44,1,1,1,0,3.2,0));g.add(S(1.1,0x3f9b4f,1,1,1,.6,4.2,.2));g.scale.setScalar(s);g.position.set((i%2?1:-1)*(15+rnd()*10),0,-55+rnd()*60);scene.add(g)}
+const clouds=[];for(let i=0;i<7;i++){const g=new THREE.Group(),cm=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.9});[[0,0,0,3],[3,-.3,0,2.4],[-3,-.3,0,2.2]].forEach(a=>{const m=new THREE.Mesh(sg,cm);m.position.set(a[0],a[1],a[2]);m.scale.set(a[3],a[3]*.6,a[3]);g.add(m)});g.position.set((rnd()-.5)*110,24+rnd()*6,-70+rnd()*50);scene.add(g);clouds.push(g)}
+
+/* characters */
+function makeAnimal(big,species=0){
+ const palettes=[ [0xf3a45b,0xffdfb8], [0xb9a0e8,0xe9dcff], [0x9a6b45,0xf2d6ae], [0xf2f2f2,0xd8efff], [0x78b9a1,0xd8f4e8], [0xe58ca8,0xffd9e5], [0xd6b85d,0xffedb0] ];
+ const pal=palettes[species%palettes.length],c=big?0x8a654d:pal[0],lt=big?0xd9b995:pal[1],g=new THREE.Group(),legs=[];
+ g.add(S(.6,c,1,.9,1.25,0,.7,0));g.add(S(.4,lt,1,1,.6,0,.62,.5));
+ for(const sx of[-1,1])for(const sz of[-1,1]){const l=S(.17,0x3a2412,1,2,1,sx*.35,.25,sz*.5);g.add(l);legs.push(l)}
+ const tail=new THREE.Group();tail.position.set(0,.8,-.8);tail.add(S(.25,c,1,1,2.2,0,0,-.2));if(!big)tail.add(S(.18,0xffffff,1,1,1,0,0,-.62));g.add(tail);
+ const head=new THREE.Group();head.position.set(0,1.45,.2);g.add(head);head.add(S(.55,c));
+ for(const d of[-1,1]){
+  if(big){head.add(S(.2,c,1,1,.6,d*.42,.42,-.05));head.add(S(.11,0xffb3c7,1,1,.5,d*.42,.42,0))}
+  else{const e=new THREE.Mesh(cg,M(c));e.scale.set(.24,.45,.2);e.position.set(d*.3,.55,-.05);e.rotation.z=-d*.25;head.add(e);const i=new THREE.Mesh(cg,M(0xffb3c7));i.scale.set(.13,.3,.1);i.position.set(d*.3,.52,.03);i.rotation.z=-d*.25;head.add(i)}
+  head.add(S(.1,0xff9ab5,1,.7,.3,d*.36,-.14,.42));
+ }
+ head.add(S(.3,big?lt:0xffffff,1,.75,1,0,-.14,.38));head.add(S(.07,0x111111,1,.8,.8,0,-.05,.66));
+ // Extra cute species traits: fluffy cheeks, tiny horns, floppy ears, or a little crest.
+ if(species===0){head.add(S(.16,0xffb0bd,1,.7,.5,-.35,-.2,.48),S(.16,0xffb0bd,1,.7,.5,.35,-.2,.48));}
+ if(species===1){for(const d of[-1,1]){const ear=new THREE.Mesh(cg,M(c));ear.scale.set(.16,.42,.13);ear.position.set(d*.42,.55,-.03);ear.rotation.z=-d*.35;head.add(ear)}}
+ if(species===2){for(const d of[-1,1]){const horn=new THREE.Mesh(cg,M(0xffe9b5));horn.scale.set(.12,.32,.12);horn.position.set(d*.32,.55,-.02);head.add(horn)}}
+ if(species===3){for(const d of[-1,1])head.add(S(.24,0xffffff,1,1.3,.5,d*.45,.2,-.08));}
+ if(species===4){head.add(S(.22,0xffd8a6,1,.5,.7,0,.48,-.02));}
+ if(species===5){head.add(S(.2,0xffc4d7,1,.65,.6,0,.48,-.02));}
+ if(species===6){for(let q=0;q<3;q++){const tuft=new THREE.Mesh(cg,M(0xffe58a));tuft.scale.set(.1,.25,.1);tuft.position.set((q-1)*.14,.55,-.02);head.add(tuft)}}
+ const sm=new THREE.Mesh(smg,M(0x3a1d0a));sm.rotation.z=Math.PI;sm.position.set(0,-.14,.68);head.add(sm);
+ const eyes=[],sockets=[];
+ for(const d of[-1,1]){const e=new THREE.Group();e.position.set(d*.2,.14,.43);e.add(S(.13,0xffffff));e.add(S(.075,0x111111,1,1,.6,0,0,.1));e.add(S(.03,0xffffff,1,1,1,-.02,.03,.15));head.add(e);eyes.push(e);
+  const k=S(.13,0x5a0a12,1,1,.5,d*.2,.14,.46);k.visible=false;head.add(k);sockets.push(k)}
+ shadow(g,big?1:.8);
+ g.userData={head,eyes,sockets,legs,tail,big,species,r:big?1.3:.75};g.scale.setScalar(big?1.7:1);return g}
+
+function makeHuman(big=false){
+ const g=new THREE.Group(),legs=[],skin=[0xd69b70,0xb97850,0xf0c39b,0x986344][Math.floor(rnd()*4)];
+ const shirt=[0x3e79a8,0x9b4e45,0x66834b,0x8065a8][Math.floor(rnd()*4)];
+ g.add(S(.48,shirt,1,1.35,.72,0,.92,0));
+ g.add(S(.31,skin,1,1,.95,0,1.75,.05));
+ g.add(S(.33,0x39271f,1,.75,1,0,1.98,-.02));
+ // Neutral baseball-style cap, not a religious marker.
+ const cap=new THREE.Group();cap.add(S(.34,[0xd34d3d,0x315e9a,0x3e8b59,0x7d5b9b][Math.floor(rnd()*4)],1,.38,1,0,0,0));
+ cap.add(Bx(0xc9c9c9,.48,.045,.22,0,-.08,.24));cap.position.set(0,2.1,.04);g.add(cap);
+ for(const d of[-1,1]){
+  const arm=S(.13,skin,1,2.2,1,d*.43,1.05,0);arm.rotation.z=d*.22;g.add(arm);
+  const leg=S(.14,0x303b50,1,2.6,1,d*.2,.27,0);g.add(leg);legs.push(leg);
+  const eye=S(.045,0x171717,1,1,.5,d*.12,1.79,.32);g.add(eye);
+ }
+ const head=new THREE.Group();head.position.set(0,1.75,.05);g.add(head);
+ // Face details and eyes are grouped so the existing eye-pop effect works.
+ const eyes=[],sockets=[];
+ for(const d of[-1,1]){
+  const eye=new THREE.Group();eye.position.set(d*.12,.02,.28);
+  eye.add(S(.055,0xffffff));eye.add(S(.028,0x111111,1,1,.5,0,0,.045));head.add(eye);eyes.push(eye);
+  const socket=S(.06,0x5a0a12,1,1,.5,d*.12,.02,.3);socket.visible=false;head.add(socket);sockets.push(socket);
+ }
+ head.add(S(.055,0x8e4d3b,1,.65,.6,0,-.13,.3));
+ const tail=new THREE.Group();g.add(tail);shadow(g,.75);
+ g.userData={head,eyes,sockets,legs,tail,big,species:0,r:big?1.15:.72};
+ g.scale.setScalar(big?1.35:1);return g;
+}
+function makeRabbit(){
+ const g=new THREE.Group();
+ g.add(S(.55,0xf4f1ea,1,1.1,.95,0,.65,0));g.add(S(.2,0xffffff,1,1,1,0,.55,.6));
+ // Cute toy-soldier uniform: olive jacket, pockets, belt, backpack and helmet.
+ g.add(S(.57,0x526b3b,1,.72,.95,0,.72,.02));
+ g.add(Bx(0x394d2b,.82,.13,.72,0,.58,.02));
+ for(const d of[-1,1]){g.add(Bx(0x71884b,.22,.23,.12,d*.31,.78,.49));g.add(S(.055,0xd9bd67,1,1,1,d*.31,.78,.57));}
+ g.add(Bx(0x3c3024,.9,.12,.16,0,.43,.48));g.add(Bx(0xd5b45c,.2,.16,.05,0,.43,.58));
+ g.add(Bx(0x435b32,.42,.55,.34,0,.82,-.56));
+ const helmet=new THREE.Group();helmet.add(S(.48,0x627b43,1,.62,1,0,0,0));helmet.add(Bx(0x455b30,.9,.08,.42,0,-.13,.02));helmet.position.set(0,2.1,0);g.add(helmet);
+ const star=new THREE.Mesh(new THREE.CircleGeometry(.11,5),M(0xffd65c));star.position.set(0,2.12,.43);g.add(star);
+ for(const d of[-1,1]){g.add(S(.2,0xf1ece0,1,.5,1.6,d*.28,.1,.1));g.add(S(.14,0xffffff,1,1,1.4,d*.5,.8,-.3))}
+ const head=new THREE.Group();head.position.set(0,1.5,0);g.add(head);
+ head.add(S(.58,0xf4f1ea,1,.92,1));
+ const ears=[];
+ for(const d of[-1,1]){const p=new THREE.Group();p.position.set(d*.22,.42,0);p.rotation.z=-d*.25;p.add(S(.17,0xf4f1ea,1,4.2,.7,0,.55,0));p.add(S(.09,0xffb3c7,1,3.6,.5,0,.55,.08));head.add(p);ears.push(p);
+  head.add(S(.12,0xff9ab5,1,.7,.4,d*.4,-.12,.45));
+  head.add(S(.14,0xffffff,1,.85,.6,d*.22,.08,.5));head.add(S(.085,0xd00000,1,1,.5,d*.22,.07,.56));head.add(S(.04,0x000000,1,1,.5,d*.22,.07,.61));
+  const b=Bx(0x1b1b1b,.3,.06,.06,d*.2,.27,.54);b.rotation.z=d*.45;head.add(b)}
+ head.add(S(.06,0xff7fa3,1,.8,.7,0,-.02,.58));
+ const mouth=new THREE.Group();mouth.position.set(0,-.24,.5);mouth.add(S(.26,0x4a0010,1,.6,.45));mouth.add(S(.12,0xff5c7a,1,.5,.4,0,-.07,.06));
+ for(let i=-3;i<3;i++){const t=new THREE.Mesh(cg,M(0xffffff));t.scale.set(.06,.12,.05);t.rotation.x=Math.PI;t.position.set(i*.085+.04,.1,.1);mouth.add(t)}
+ head.add(mouth);
+ const ak=new THREE.Group();ak.position.set(.55,.8,-.2);
+ ak.add(Bx(0x8b5a2b,.1,.17,.4,0,0,.6),Bx(0x2f2f2f,.12,.17,.55,0,0,.15),Bx(0xb5762f,.13,.13,.45,0,0,-.35));
+ const br=new THREE.Mesh(yg,M(0x222222));br.scale.set(.035,1,.035);br.rotation.x=Math.PI/2;br.position.set(0,.03,-1.1);ak.add(br);
+ const mg=Bx(0x1c1c1c,.1,.38,.13,0,-.25,.05);mg.rotation.x=-.35;ak.add(mg);
+ const fl=new THREE.Mesh(sg,new THREE.MeshBasicMaterial({color:0xfff3a0}));fl.scale.set(.3,.3,.45);fl.position.set(0,.03,-1.75);fl.visible=false;ak.add(fl);g.add(ak);
+ // Patricki käes on nüüd suur koomiksilik kahvel.
+ const fork=new THREE.Group();fork.position.set(-.62,.83,-.28);
+ const handle=new THREE.Mesh(yg,M(0x9b6234));handle.scale.set(.055,.72,.055);handle.rotation.x=Math.PI/2;handle.position.z=.12;fork.add(handle);
+ const neck=new THREE.Mesh(yg,M(0xbfc6ce));neck.scale.set(.045,.32,.045);neck.rotation.x=Math.PI/2;neck.position.z=-.38;fork.add(neck);
+ const cross=Bx(0xdce3e8,.42,.07,.07,0,0,-.55);fork.add(cross);
+ for(let j=-1.5;j<=1.5;j++){const tine=new THREE.Mesh(yg,M(0xe8edf2));tine.scale.set(.022,.32,.022);tine.rotation.x=Math.PI/2;tine.position.set(j*.105,0,-.71);fork.add(tine);const tip=new THREE.Mesh(cg,M(0xe8edf2));tip.scale.set(.025,.12,.025);tip.rotation.x=-Math.PI/2;tip.position.set(j*.105,0,-.91);fork.add(tip)}
+ g.add(fork);
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(1.2,.05,8,24),new THREE.MeshBasicMaterial({color:0xffd23f}));ring.rotation.x=Math.PI/2;ring.position.y=.1;ring.visible=false;g.add(ring);
+ shadow(g,1);g.userData={head,mouth,ears,flash:fl,ring,fork};return g}
+
+/* state */
+let rabbit=makeRabbit();scene.add(rabbit);
+let enemies=[],bullets=[],items=[],deb=[],spr=[],score=0,lives=3,running=false,last=0,fireT=0,spawnT=0,forkCd=0,t=0,power=0,shake=0,flash=0,bub=0,cbub=0,ctext='',voiceT=10,inv=0,tx=0,tz=8,keys={},best=0;
+try{best=+localStorage.getItem('best_patrick3d')||0}catch(e){}
+
+/* blood + stains */
+const BM=[new THREE.MeshBasicMaterial({color:0xe51b32}),new THREE.MeshBasicMaterial({color:0x9f1025})],permanentMarks=[];
+// Püsivad koomiksilikud jäljed: need ei kao mängu käigus ega lähe ringpuhvrisse tagasi.
+function blood(x,y,z,vx,vy,vz,s){const m=new THREE.Mesh(sg,BM[Math.random()<.25?1:0]);m.position.set(x,.026,z);const q=s||.07+rnd()*.09;m.scale.set(q*1.35,.012,q*1.1);m.rotation.y=rnd()*6.28;scene.add(m);permanentMarks.push(m)}
+function splat(x,y,z,n,sp){for(let i=0;i<n;i++){const a=rnd()*6.28,r=rnd()*sp;blood(x+r*Math.cos(a),0,z+r*Math.sin(a),0,0,0,.045+rnd()*.1)}}
+const stm=new THREE.MeshBasicMaterial({color:0x9f1025,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),stg=new THREE.CircleGeometry(1,14);
+function stain(x,z,r){const m=new THREE.Mesh(stg,stm);m.rotation.x=-Math.PI/2;m.position.set(x,.02+rnd()*.01,z);m.scale.set(r*(.8+rnd()*.5),r*(.8+rnd()*.5),1);m.rotation.z=rnd()*6;scene.add(m);permanentMarks.push(m)}
+
+/* sound + original dramatic metal soundtrack */
+let ac,musicTimer=null,musicStep=0,musicBus=null,distCurve=null;
+function snd(f,d,type,v,slide){if(!ac)return;try{const o=ac.createOscillator(),g=ac.createGain();o.type=type||'square';o.frequency.value=f;if(slide)o.frequency.exponentialRampToValueAtTime(slide,ac.currentTime+d);g.gain.value=v||.04;g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function startMusic(){
+ try{
+  ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+  if(musicTimer)return;
+  musicBus=ac.createGain();musicBus.gain.value=.23;musicBus.connect(ac.destination);
+  const shaper=ac.createWaveShaper();if(!distCurve){distCurve=new Float32Array(44100);for(let i=0;i<distCurve.length;i++){const x=i*2/distCurve.length-1;distCurve[i]=(Math.PI+25)*x/(Math.PI+25*Math.abs(x))}}shaper.curve=distCurve;shaper.oversample='2x';shaper.connect(musicBus);
+  const bpm=142, eighth=60/bpm/2, riff=[40,40,43,40,46,45,43,38,40,40,43,47,46,43,38,36], bass=[28,28,31,28,34,33,31,26];
+  function guitar(note,when,dur){for(const det of[-5,5]){const o=ac.createOscillator(),g=ac.createGain(),f=ac.createBiquadFilter();o.type='sawtooth';o.frequency.setValueAtTime(440*Math.pow(2,(note-69+det/100)/12),when);f.type='lowpass';f.frequency.setValueAtTime(1800,when);f.frequency.exponentialRampToValueAtTime(650,when+dur);g.gain.setValueAtTime(.0001,when);g.gain.linearRampToValueAtTime(.10,when+.012);g.gain.exponentialRampToValueAtTime(.0001,when+dur);o.connect(f);f.connect(g);g.connect(shaper);o.start(when);o.stop(when+dur+.025)}}
+  function bassNote(note,when,dur){const o=ac.createOscillator(),g=ac.createGain(),f=ac.createBiquadFilter();o.type='triangle';o.frequency.setValueAtTime(440*Math.pow(2,(note-69)/12),when);f.type='lowpass';f.frequency.value=260;g.gain.setValueAtTime(.0001,when);g.gain.linearRampToValueAtTime(.18,when+.012);g.gain.exponentialRampToValueAtTime(.0001,when+dur);o.connect(f);f.connect(g);g.connect(musicBus);o.start(when);o.stop(when+dur+.02)}
+  function kick(when){const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.setValueAtTime(120,when);o.frequency.exponentialRampToValueAtTime(42,when+.16);g.gain.setValueAtTime(.55,when);g.gain.exponentialRampToValueAtTime(.001,when+.19);o.connect(g);g.connect(musicBus);o.start(when);o.stop(when+.2)}
+  function snare(when){const n=Math.floor(ac.sampleRate*.16),buf=ac.createBuffer(1,n,ac.sampleRate),d=buf.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();src.buffer=buf;f.type='highpass';f.frequency.value=1300;g.gain.setValueAtTime(.22,when);g.gain.exponentialRampToValueAtTime(.001,when+.16);src.connect(f);f.connect(g);g.connect(musicBus);src.start(when)}
+  function tick(){const now=ac.currentTime+.035,st=musicStep%16;guitar(riff[st],now,st%2===0?.19:.14);if(st%2===0)bassNote(bass[(st/2)%8],now,.22);if(st%4===0)kick(now);if(st%4===2)snare(now);if(st===0||st===8){const o=ac.createOscillator(),g=ac.createGain();o.type='sawtooth';o.frequency.setValueAtTime(90,now);o.frequency.exponentialRampToValueAtTime(35,now+.35);g.gain.setValueAtTime(.07,now);g.gain.exponentialRampToValueAtTime(.001,now+.36);o.connect(g);g.connect(musicBus);o.start(now);o.stop(now+.37)}musicStep++}
+  musicStep=0;tick();musicTimer=setInterval(tick,eighth*1000);
+ }catch(e){console.warn('Music could not start',e)}
+}
+function stopMusic(){if(musicTimer){clearInterval(musicTimer);musicTimer=null}if(musicBus&&ac){try{musicBus.gain.setTargetAtTime(0,ac.currentTime,.08)}catch(e){}setTimeout(()=>{try{musicBus.disconnect()}catch(e){}musicBus=null},500)}}
+function say(vol){try{const s=window.speechSynthesis;if(!s)return;const u=new SpeechSynthesisUtterance('Patrick!');u.pitch=1.8;u.rate=.85;u.volume=vol==null?1:vol;s.cancel();s.speak(u)}catch(e){}}
+function hud(){sc.textContent='⭐ '+score;lv.textContent='❤️'.repeat(Math.max(lives,0))}
+
+/* debris */
+function addDeb(o,vx,vy,vz,rx,ry,rz,life,floor,trail){scene.attach(o);deb.push({o,vx,vy,vz,rx,ry,rz,life:Infinity,l0:30,floor,trail:false,base:o.scale.x,landed:false})}
+const wv=new THREE.Vector3();
+function removeEnemy(e){scene.remove(e.g);const i=enemies.indexOf(e);if(i>=0)enemies.splice(i,1)}
+function popEyes(e){const u=e.g.userData,s=u.big?1.7:1;e.ne=true;
+ u.eyes.forEach((ey,i)=>{const d=i?1:-1;addDeb(ey,d*(2+rnd()*3),6+rnd()*4,2+rnd()*4,rnd()*10,rnd()*10,rnd()*10,2.2,.14*s,true)});
+ u.sockets.forEach(k=>k.visible=true);u.head.getWorldPosition(wv);splat(wv.x,wv.y,wv.z+.5,26,5);snd(900,.1,'sine',.05,200)}
+function kill(e){const g=e.g,u=g.userData,s=u.big?1.7:1,p=g.position;
+ splat(p.x,1.4*s,p.z,u.big?180:115,u.big?9:7);
+ for(let i=0;i<(u.big?10:6);i++)stain(p.x+(rnd()-.5)*3*s,p.z+(rnd()-.5)*3*s,(.4+rnd()*.7)*s);
+ g.add(S(.38,0xc92536,1,.5,1,0,1.25,.2));
+ const head=u.head,dir=rnd()<.5?-1:1;
+ addDeb(head,dir*(5+rnd()*8),14+rnd()*8,(rnd()-.5)*12,dir*14,rnd()*12,dir*12,2.5,.55*s,true);
+ // Rohkem detailseid koomiksilikke fragmente: karvatutid, riideribad,
+ // saapad/varustuse tükid, kondikujulised killud ja värvilised sädemed.
+ const fur=[0xf3a45b,0xb9a0e8,0x9a6b45,0xf2f2f2,0x78b9a1,0xe58ca8,0xd6b85d];
+ const cloth=[0x3e79a8,0x9b4e45,0x66834b,0x8065a8,0xd34d3d,0x315e9a];
+ const bone=new THREE.MeshLambertMaterial({color:0xf4e8d2});
+ for(let i=0;i<(u.big?30:22);i++){
+  const bit=new THREE.Group(),kind=i%5;
+  if(kind===0){
+   const tuft=new THREE.Mesh(sg,M(fur[u.species||0]));tuft.scale.set(.12+rnd()*.13,.07+rnd()*.1,.18+rnd()*.13);bit.add(tuft);
+   for(let q=0;q<3;q++){const spike=new THREE.Mesh(cg,M(fur[u.species||0]));spike.scale.set(.055,.16,.055);spike.position.set((q-1)*.09,.06,.02);spike.rotation.z=(q-1)*-.35;bit.add(spike)}
+  }else if(kind===1){
+   const patch=new THREE.Mesh(bg,M(cloth[Math.floor(rnd()*cloth.length)]));patch.scale.set(.12+rnd()*.16,.2+rnd()*.2,.035);patch.rotation.z=(rnd()-.5)*.8;bit.add(patch);
+   const seam=new THREE.Mesh(bg,M(0xf0d6a5));seam.scale.set(patch.scale.x*.72,.018,.045);seam.position.z=.035;bit.add(seam);
+   for(let q=-1;q<=1;q++){const stud=new THREE.Mesh(sg,M(0xf4c95d));stud.scale.set(.025,.025,.025);stud.position.set(q*.045,.02,.065);bit.add(stud)}
+  }else if(kind===2){
+   const boot=new THREE.Group();boot.add(Bx(0x44332b,.15,.13,.24,0,-.04,0));boot.add(Bx(0x8a5a36,.18,.045,.27,0,-.12,.025));boot.add(S(.045,0xd6b16d,1,1,1,0,.04,.08));bit.add(boot);
+  }else if(kind===3){
+   const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,.28,8),bone);shaft.rotation.z=Math.PI/2;bit.add(shaft);
+   for(const side of[-1,1]){const knob=new THREE.Mesh(sg,bone);knob.scale.set(.055,.06,.06);knob.position.x=side*.13;bit.add(knob)}
+  }else{
+   const star=new THREE.Mesh(new THREE.OctahedronGeometry(.11+rnd()*.08),new THREE.MeshBasicMaterial({color:[0xffdf57,0xff8ab2,0x9eeaff][i%3]}));bit.add(star);
+   const glint=new THREE.Mesh(sg,new THREE.MeshBasicMaterial({color:0xffffff}));glint.scale.set(.035,.035,.035);glint.position.set(.04,.08,.08);bit.add(glint);
+  }
+  bit.position.set(p.x+(rnd()-.5)*.55,1.05*s+rnd()*.8,p.z+(rnd()-.5)*.45);
+  bit.rotation.set(rnd()*6,rnd()*6,rnd()*6);scene.add(bit);
+  addDeb(bit,(rnd()-.5)*25,8+rnd()*13,(rnd()-.5)*24,rnd()*19,rnd()*19,rnd()*19,2.4,.12,false);
+ }
+ // Värvilised rõngad lisavad surmaefektile koomiksiliku sähvatuse.
+ for(let i=0;i<7;i++){
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(.09+rnd()*.12,.018,6,12),new THREE.MeshBasicMaterial({color:i%2?0xffd34e:0x8de8ff}));
+  ring.position.set(p.x+(rnd()-.5)*.8,1.1+rnd()*1.1,p.z+(rnd()-.5)*.7);scene.add(ring);
+  addDeb(ring,(rnd()-.5)*18,6+rnd()*10,(rnd()-.5)*18,rnd()*12,rnd()*12,rnd()*12,1.8,.08,false);
+ }
+ u.legs=[];addDeb(g,-dir*1.5,5,(rnd()-.5)*2,-dir*2,0,dir,2.2,0,false);spr.push({o:g,t:.9});
+ const i=enemies.indexOf(e);if(i>=0)enemies.splice(i,1);
+ score+=u.big?30:10;hud();snd(300,.18,'sawtooth',.05,60);shake=Math.max(shake,u.big?.9:.45);
+ if(rnd()<(u.big?.5:.1)){const it=new THREE.Group(),c=new THREE.Mesh(cg,new THREE.MeshBasicMaterial({color:0xffd23f}));c.scale.set(.35,1,.35);c.rotation.z=Math.PI;c.position.y=1;it.add(c);it.add(S(.2,0x4cc15a,1,1,1,0,1.6,0));it.position.set(p.x,0,p.z);scene.add(it);items.push(it)}}
+
+function hitGore(e){
+ const p=e.g.position;
+ const slime=new THREE.MeshBasicMaterial({color:0xf21d3d});
+ const darkSlime=new THREE.MeshBasicMaterial({color:0xa90f2a});
+ const sausageMat=new THREE.MeshLambertMaterial({color:0xb9362c});
+ const sausageLight=new THREE.MeshLambertMaterial({color:0xe36a4e});
+ const meatMats=[0xb8172d,0xd52b3c,0xf0525a,0x8e1728].map(c=>new THREE.MeshLambertMaterial({color:c}));
+ const fatMat=new THREE.MeshLambertMaterial({color:0xffc1a8});
+ const boneMat=new THREE.MeshLambertMaterial({color:0xf3e4c4});
+ const darkMat=new THREE.MeshBasicMaterial({color:0x38252a});
+ // Red cartoon slime only; no green debris.
+ for(let j=0;j<30;j++){
+  const blob=new THREE.Mesh(sg,j%4?slime:darkSlime),size=.08+rnd()*.2;
+  blob.scale.set(size*(.8+rnd()),size*(.6+rnd()),size*(.8+rnd()));
+  blob.position.set(p.x+(rnd()-.5)*1.1,.9+rnd()*1.1,p.z+(rnd()-.5)*.8);
+  scene.add(blob);addDeb(blob,(rnd()-.5)*18,5+rnd()*11,(rnd()-.5)*18,rnd()*10,rnd()*10,rnd()*10,1.8,.08,false);
+ }
+ // Sausages in varied lengths and thicknesses.
+ for(let j=0;j<12;j++){
+  const dog=new THREE.Group(),len=.24+rnd()*.3,thick=.055+rnd()*.045;
+  const sausage=new THREE.Mesh(sg,sausageMat);sausage.scale.set(len,thick,thick);dog.add(sausage);
+  const end=new THREE.Mesh(sg,sausageLight);end.scale.set(len*.68,thick*.68,thick*.72);end.position.set(.015,thick*.25,thick*.25);dog.add(end);
+  dog.position.set(p.x+(rnd()-.5)*1.1,.85+rnd()*1.1,p.z+(rnd()-.5)*.8);dog.rotation.set(rnd()*3,rnd()*3,rnd()*3);scene.add(dog);
+  addDeb(dog,(rnd()-.5)*17,6+rnd()*10,(rnd()-.5)*17,rnd()*10,rnd()*10,rnd()*10,1.9,.08,false);
+ }
+ // Numerous irregular red meat chunks, with small pale fat/marbling details.
+ for(let j=0;j<24;j++){
+  const piece=new THREE.Group(),sx=.09+rnd()*.2,sy=.07+rnd()*.16,sz=.09+rnd()*.2;
+  const core=new THREE.Mesh(sg,meatMats[Math.floor(rnd()*meatMats.length)]);core.scale.set(sx,sy,sz);piece.add(core);
+  for(let k=0;k<2+Math.floor(rnd()*3);k++){
+   const fleck=new THREE.Mesh(sg,fatMat),fs=.018+rnd()*.035;
+   fleck.scale.set(fs*1.5,fs,fs*.7);fleck.position.set((rnd()-.5)*sx*1.5,(rnd()-.5)*sy*1.5,(rnd()-.5)*sz*1.5);piece.add(fleck);
+  }
+  piece.position.set(p.x+(rnd()-.5)*1.05,.8+rnd()*1.2,p.z+(rnd()-.5)*.8);piece.rotation.set(rnd()*3,rnd()*3,rnd()*3);scene.add(piece);
+  addDeb(piece,(rnd()-.5)*18,6+rnd()*11,(rnd()-.5)*18,rnd()*11,rnd()*11,rnd()*11,2,.07,false);
+ }
+ // Flying cartoon bones: paired long bones with rounded ends.
+ for(let j=0;j<15;j++){
+  const bone=new THREE.Group(),length=.22+rnd()*.28,r=.035+rnd()*.025;
+  const shaft=new THREE.Mesh(new THREE.CylinderGeometry(r,r,length,8),boneMat);shaft.rotation.z=Math.PI/2;bone.add(shaft);
+  for(const x of[-1,1]){const knob=new THREE.Mesh(sg,boneMat);knob.scale.set(r*1.8,r*1.5,r*1.5);knob.position.x=x*length*.48;bone.add(knob)}
+  bone.position.set(p.x+(rnd()-.5),.9+rnd()*1.1,p.z+(rnd()-.5)*.7);bone.rotation.set(rnd()*3,rnd()*3,rnd()*3);scene.add(bone);
+  addDeb(bone,(rnd()-.5)*17,6+rnd()*10,(rnd()-.5)*17,rnd()*10,rnd()*10,rnd()*10,2.1,.07,false);
+ }
+ // Tiny cartoon skulls with dark eye sockets and a toothy jaw.
+ for(let j=0;j<5;j++){
+  const skull=new THREE.Group(),cranium=new THREE.Mesh(sg,boneMat);cranium.scale.set(.13,.15,.12);skull.add(cranium);
+  for(const x of[-1,1]){const eye=new THREE.Mesh(sg,darkMat);eye.scale.set(.045,.05,.025);eye.position.set(x*.055,.015,.105);skull.add(eye)}
+  const jaw=new THREE.Mesh(sg,boneMat);jaw.scale.set(.09,.045,.075);jaw.position.set(0,-.105,.035);skull.add(jaw);
+  skull.position.set(p.x+(rnd()-.5)*.9,1+rnd()*.8,p.z+(rnd()-.5)*.6);skull.rotation.set(rnd()*3,rnd()*3,rnd()*3);scene.add(skull);
+  addDeb(skull,(rnd()-.5)*8,4+rnd()*6,(rnd()-.5)*8,rnd()*9,rnd()*9,rnd()*9,2.2,.07,false);
+ }
+}
+let rainT=0,deadRainT=.8;
+const rainBoneMat=new THREE.MeshLambertMaterial({color:0xfff0d2});
+const rainMeatMats=[0x9f1025,0xd71936,0xf04455,0x781020].map(c=>new THREE.MeshLambertMaterial({color:c}));
+const rainSlimeMat=new THREE.MeshBasicMaterial({color:0xff123f});
+// Koomiksilikud väikesed loomakujud sajavad taevast alla (ilma vere või detailse vägivallata).
+const deadFurMats=[0x8b7562,0xb7b0a1,0x6f777b,0xc5a47c].map(c=>new THREE.MeshLambertMaterial({color:c}));
+function makeDeadAnimalDrop(){
+ const g=new THREE.Group(),fur=deadFurMats[Math.floor(rnd()*deadFurMats.length)];
+ const body=new THREE.Mesh(sg,fur);body.scale.set(.34,.22,.48);g.add(body);
+ const head=new THREE.Mesh(sg,fur);head.scale.set(.23,.22,.23);head.position.set(0,.04,.48);g.add(head);
+ for(const side of [-1,1]){
+  const ear=new THREE.Mesh(sg,fur);ear.scale.set(.075,.24,.09);ear.position.set(side*.13,.24,.49);ear.rotation.z=side*.22;g.add(ear);
+  const leg=new THREE.Mesh(sg,fur);leg.scale.set(.075,.23,.08);leg.position.set(side*.22,-.18,.18);leg.rotation.x=side*.55;g.add(leg);
+  const eye=new THREE.Mesh(sg,new THREE.MeshBasicMaterial({color:0x292326}));eye.scale.set(.025,.018,.018);eye.position.set(side*.09,.07,.68);g.add(eye);
+ }
+ g.position.set((rnd()*2-1)*17,15+rnd()*7,-5-rnd()*42);g.rotation.set(rnd()*6,rnd()*6,rnd()*6);g.scale.setScalar(.8+rnd()*.55);scene.add(g);
+ addDeb(g,(rnd()-.5)*1.6,-1.5-rnd()*2,(rnd()-.5)*1.6,rnd()*4,rnd()*5,rnd()*4,30,.045,false);
+ const d=deb[deb.length-1];d.life=Infinity;d.landed=false;d.vy=-2-rnd()*2;d.rain=true;
+}
+function makeRainDrop(){
+ const kind=Math.floor(rnd()*3),o=new THREE.Group();
+ if(kind===0){
+  const len=.38+rnd()*.48,r=.052;
+  const shaft=new THREE.Mesh(new THREE.CylinderGeometry(r,r,len,8),rainBoneMat);shaft.rotation.z=Math.PI/2;o.add(shaft);
+  for(const d of[-1,1]){const n=new THREE.Mesh(sg,rainBoneMat);n.scale.set(.09,.075,.075);n.position.x=d*len*.48;o.add(n)}
+ }else if(kind===1){
+  const m=new THREE.Mesh(sg,rainMeatMats[Math.floor(rnd()*rainMeatMats.length)]);
+  m.scale.set(.18+rnd()*.25,.12+rnd()*.17,.17+rnd()*.24);o.add(m);
+  const fat=new THREE.Mesh(sg,new THREE.MeshLambertMaterial({color:0xffc7aa}));fat.scale.set(.055,.025,.04);fat.position.set(.03,.05,.03);o.add(fat);
+ }else{
+  const m=new THREE.Mesh(sg,rainSlimeMat);m.scale.set(.16+rnd()*.22,.18+rnd()*.25,.16+rnd()*.22);o.add(m);
+ }
+ o.position.set((rnd()*2-1)*20,15+rnd()*13,-3-rnd()*50);o.rotation.set(rnd()*6,rnd()*6,rnd()*6);scene.add(o);
+ addDeb(o,(rnd()-.5)*2,-1-rnd()*2,(rnd()-.5)*2,rnd()*5,rnd()*5,rnd()*5,30,.035,false);
+ const d=deb[deb.length-1];d.life=Infinity;d.landed=false;d.vy=-1.5-rnd()*2.5;d.rain=true;d.floor=.035;
+}
+
+/* Äärekiosk: jäneste järjekord ja 30 sekundi järel suur koristus */
+let kioskClock=10,kioskMode=0,kioskModeT=0,kioskSignCtx,kioskSignTex,kioskCups=[],vacuumTargets=[],vacuumFX=[];
+const kiosk=new THREE.Group();kiosk.position.set(10.8,0,-5);scene.add(kiosk);
+kiosk.add(Bx(0x9b6236,3.2,2.4,2.2,0,1.2,0));
+kiosk.add(Bx(0xf2d49a,3.5,.22,2.35,0,2.45,0));
+kiosk.add(Bx(0x743c25,3.7,.18,2.5,0,3.05,0));
+kiosk.add(Bx(0x5b3524,3.25,.12,.12,0,2.15,1.13));
+kiosk.add(Bx(0x4b2d20,1.45,1.05,.12,0,1.15,1.16));
+kiosk.add(Bx(0x38251c,1.1,.72,.08,0,1.2,1.24));
+const signCanvas=document.createElement('canvas');signCanvas.width=512;signCanvas.height=160;
+kioskSignCtx=signCanvas.getContext('2d');kioskSignTex=new THREE.CanvasTexture(signCanvas);
+const sign=new THREE.Mesh(new THREE.PlaneGeometry(3.1,.95),new THREE.MeshBasicMaterial({map:kioskSignTex,transparent:true}));
+sign.position.set(0,2.55,1.27);kiosk.add(sign);
+function paintKioskSign(txt){kioskSignCtx.fillStyle='#fff0c7';kioskSignCtx.fillRect(0,0,512,160);kioskSignCtx.fillStyle='#552b1b';kioskSignCtx.font='bold 54px Trebuchet MS';kioskSignCtx.textAlign='center';kioskSignCtx.textBaseline='middle';kioskSignCtx.fillText(txt,256,80);kioskSignTex.needsUpdate=true}
+paintKioskSign('JÄNESE PUTKA');
+// Putka ees seisvad morssi joovad jänesed. Need on eraldi stseenis,
+// mitte putka grupi sees, et lett ega suured vastased neid ära ei kataks.
+const kioskBunnies=[];
+let bunnyVomitT=0;
+function bunnyVomitBurst(b){
+ const mouth=new THREE.Vector3(0,-.12,.39);b.userData.head.localToWorld(mouth);
+ const green=new THREE.MeshBasicMaterial({color:0x83c92e});
+ for(let i=0;i<13;i++){
+  const blob=new THREE.Mesh(sg,green),r=.035+rnd()*.055;blob.scale.set(r*1.35,r,r*1.1);blob.position.copy(mouth);scene.add(blob);
+  addDeb(blob,(rnd()-.5)*2.8,1.8+rnd()*2.2,2+rnd()*2.5,rnd()*8,rnd()*8,rnd()*8,2,.035,false);
+ }
+ // Oksesse lendavad ka väikesed roosakad aju tükid.
+ const brainMat=new THREE.MeshStandardMaterial({color:0xe9a0a9,roughness:.82});
+ for(let i=0;i<3;i++){
+  const brain=new THREE.Group();
+  const size=.07+rnd()*.045;
+  const lobes=[[-.42,0,0],[.0,.12,0],[.4,0,.02],[0,-.12,.08]];
+  lobes.forEach(([x,y,z])=>{const lobe=new THREE.Mesh(sg,brainMat);lobe.scale.set(size*.72,size*.58,size*.62);lobe.position.set(x*size*2,y*size*2,z*size*2);brain.add(lobe)});
+  brain.scale.setScalar(1);brain.position.copy(mouth);scene.add(brain);
+  addDeb(brain,(rnd()-.5)*3.4,2+rnd()*2.5,2.4+rnd()*2.8,rnd()*9,rnd()*9,rnd()*9,2,.035,false);
+ }
+}
+function makeDrinkingBunny(x,z,fur,earInner){
+ const b=new THREE.Group();b.position.set(x,0,z);scene.add(b);
+ const body=S(.39,fur,1,1.18,.88,0,.48,0);b.add(body);
+ const belly=S(.25,0xf5eee5,1,1,.42,0,.48,.285);b.add(belly);
+ const head=new THREE.Group();head.position.set(0,.98,.12);b.add(head);
+ head.add(S(.34,fur,1,1,.92,0,0,0));
+ head.add(S(.19,0xf8f2e9,1,1,.55,0,-.12,.245));
+ head.add(S(.055,0x211b1a,1,1,1,-.125,.055,.31),S(.055,0x211b1a,1,1,1,.125,.055,.31));
+ head.add(S(.052,0xe68c9b,1,1,.8,0,-.105,.355));
+ const earL=S(.115,fur,.95,3.2,.9,-.17,.48,-.015),earR=S(.115,fur,.95,3.2,.9,.17,.48,-.015);
+ earL.rotation.z=-.16;earR.rotation.z=.16;head.add(earL,earR);
+ head.add(S(.055,earInner,.65,2.5,.35,-.17,.49,.075),S(.055,earInner,.65,2.5,.35,.17,.49,.075));
+ const feet=[];for(const side of [-1,1]){const foot=S(.14,fur,1.35,.65,1,side*.2,.12,.16);b.add(foot);feet.push(foot)}
+ const arm=new THREE.Group();arm.position.set(.28,.65,.16);b.add(arm);
+ arm.add(S(.105,fur,1,1.25,1,0,0,.04));
+ const cup=new THREE.Group();cup.add(Bx(0xffedc4,.22,.29,.2,0,0,0));
+ cup.add(Bx(0x9b2935,.17,.045,.16,0,.13,.01));
+ cup.add(Bx(0x8bcf45,.16,.025,.15,0,.16,.01));cup.position.set(0,.03,.3);arm.add(cup);
+ b.userData={head,arm,cup,feet,baseY:0,phase:rnd()*6.28};
+ kioskBunnies.push(b);return b;
+}
+// Neli suuremat heleda karvaga jänest reas leti ees, näoga mängija poole.
+makeDrinkingBunny(8.0,-1.15,0xf0eee8,0xe99aaa);
+makeDrinkingBunny(9.65,-1.45,0xd8c8b7,0xe99aaa);
+makeDrinkingBunny(11.3,-1.15,0xf7f0dc,0xe99aaa);
+makeDrinkingBunny(12.95,-1.45,0xc9d5bd,0xe99aaa);
+// Putka taga olev klaasist koomiksilik mahlapress.
+const juicer=new THREE.Group();juicer.position.set(0,0,-2.65);kiosk.add(juicer);
+juicer.add(Bx(0x68747a,1.65,1.5,1.5,0,.8,0),Bx(0x9ca9ad,1.85,.18,1.7,0,1.58,0));
+juicer.add(Bx(0x4b5559,1.15,.12,1.2,0,.18,0));
+const pressTop=Bx(0xd9e1e3,1.05,.22,1.05,0,1.85,0);juicer.add(pressTop);
+const pressRod=new THREE.Group();pressRod.position.set(0,2.05,0);pressRod.add(new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,.75,12),M(0x555f63)));pressRod.add(Bx(0xd9e1e3,1.02,.16,1.02,0,.38,0));juicer.add(pressRod);
+// Läbipaistvad klaasseinad, mille tagant on pressitav sisu selgelt näha.
+const glassMat=new THREE.MeshPhongMaterial({color:0xb9efff,transparent:true,opacity:.22,shininess:110,side:THREE.DoubleSide,depthWrite:false});
+const chamber=new THREE.Mesh(new THREE.BoxGeometry(1.38,.95,1.25),glassMat);chamber.position.set(0,.91,0);juicer.add(chamber);
+const glassEdges=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.4,.97,1.27)),new THREE.LineBasicMaterial({color:0xd9f8ff,transparent:true,opacity:.9}));glassEdges.position.copy(chamber.position);juicer.add(glassEdges);
+const pressMeat=[];
+for(let i=0;i<9;i++){const m=S(.2,[0xb52236,0xd94743,0x8d1b2b][i%3],.9,1.1,.85,(rnd()-.5)*.85,.55+rnd()*.65,(rnd()-.5)*.7);m.userData.baseY=m.position.y;m.userData.baseScale=m.scale.y;juicer.add(m);pressMeat.push(m)}
+for(let i=0;i<3;i++){const bone=new THREE.Group();bone.add(new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.36,8),rainBoneMat));for(const d of[-1,1]){const n=new THREE.Mesh(sg,rainBoneMat);n.scale.set(.09,.07,.07);n.position.y=d*.18;bone.add(n)}bone.position.set((i-1)*.3,.65,(i%2?-.25:.28));bone.rotation.z=.5+i*.4;bone.userData.baseY=bone.position.y;bone.userData.baseScale=bone.scale.y;juicer.add(bone);pressMeat.push(bone)}
+const juiceGlass=new THREE.Mesh(new THREE.CylinderGeometry(.39,.39,.78,20,1,true),glassMat);juiceGlass.position.set(0,.72,.86);juicer.add(juiceGlass);
+const juiceTank=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.62,20),new THREE.MeshLambertMaterial({color:0x91bd35,transparent:true,opacity:.78}));juiceTank.position.set(0,.67,.86);juicer.add(juiceTank);
+const juiceBits=[];for(let i=0;i<7;i++){const bit=S(.055,i%2?0xf0dfb8:0xb52236,1.3,.65,1,(rnd()-.5)*.45,.5+rnd()*.35,.86+(rnd()-.5)*.45);juicer.add(bit);juiceBits.push(bit)}
+function makeCup(x,z){const c=new THREE.Group();c.add(Bx(0xffe6a8,.32,.42,.3,x,.35,z));c.add(S(.08,0xf1d6a0,1,1,1,x,.58,z));c.add(Bx(0x9d2934,.18,.05,.22,x,.45,z+.02));kiosk.add(c);kioskCups.push(c);return c}
+function vacuumEverything(){
+ const doomed=[...enemies.map(e=>e.g),...bullets.map(b=>b.m),...items,...deb.map(d=>d.o),...spr.map(a=>a.o),...permanentMarks];
+ vacuumTargets=doomed.filter(o=>o&&o.position).map(o=>({o,from:o.position.clone(),rot:o.rotation.clone(),scale:o.scale.clone(),phase:rnd()*6.28}));
+ enemies=[];bullets=[];items=[];deb=[];spr=[];permanentMarks.length=0;
+ vacuumFX=[];for(let i=0;i<7;i++){const ring=new THREE.Mesh(new THREE.TorusGeometry(.7+i*.36,.045,6,36),new THREE.MeshBasicMaterial({color:0x9cecff,transparent:true,opacity:.85}));ring.position.set(kiosk.position.x,.65+i*.12,-3.55);ring.rotation.x=Math.PI/2;kiosk.add(ring);vacuumFX.push(ring)}
+ snd(110,.7,'sawtooth',.09,35);
+}
+
+function hitEnemy(e){e.hp--;e.fl=.1;e.injured=true;e.crawlPhase=0;hitGore(e);e.g.getWorldPosition(wv);splat(wv.x,1.4,wv.z,12,5);snd(200,.06,'square',.03);if(!e.ne)popEyes(e);if(e.hp<=0)kill(e)}
+function hurt(miss){lives--;shake=1;inv=miss?inv:1.5;if(!miss)splat(rabbit.position.x,1.2,rabbit.position.z,25,6);snd(120,.3,'sawtooth',.07,40);hud()}
+function clearAll(){[...enemies.map(e=>e.g),...bullets.map(b=>b.m),...items,...deb.map(d=>d.o),...spr.map(s=>s.o),...permanentMarks].forEach(o=>scene.remove(o));permanentMarks.length=0;enemies=[];bullets=[];items=[];deb=[];spr=[]}
+function reset(){clearAll();bunnyVomitT=0;deadRainT=.8;kioskClock=10;kioskMode=0;kioskModeT=0;vacuumTargets.forEach(a=>scene.remove(a.o));vacuumTargets=[];vacuumFX.forEach(o=>kiosk.remove(o));vacuumFX=[];pressRod.position.y=2.05;paintKioskSign("JÄNESE PUTKA");kioskCups.forEach(o=>kiosk.remove(o));kioskCups=[];score=0;lives=3;fireT=0;spawnT=0;t=0;power=0;inv=0;voiceT=10;bub=0;tx=0;tz=8;rabbit.position.set(0,0,8);hud();pwb.style.width='0'}
+
+/* step */
+function animR(){const u=rabbit.userData;u.head.position.y=1.5+Math.sin(t*45)*.025;u.head.rotation.z=Math.sin(t*45)*.04;u.mouth.scale.y=.7+.7*(Math.sin(t*22)+1)/2;u.ears.forEach((p,i)=>p.rotation.x=Math.sin(t*8+i)*.12);u.flash.visible=flash>0;u.ring.visible=power>0;u.ring.rotation.z=t*3;if(u.fork){const state=u.fork.userData, q=state.stab||0, total=.62, progress=1-q/total; let thrust=0; if(q>0){thrust=progress<.18?-.12*(progress/.18):progress<.48?((progress-.18)/.30):1-(progress-.48)/.52; thrust=Math.max(-.12,Math.min(1,thrust));} state.stab=Math.max(0,q-.016); u.fork.position.z=-.28-2.12*Math.max(0,thrust);u.fork.position.y=.83+.12*Math.max(0,thrust); u.fork.rotation.x=.12+Math.max(0,thrust)*.42; u.fork.rotation.y=Math.sin(progress*Math.PI)*.15; u.fork.rotation.z=-.08-Math.max(0,thrust)*.18;}rabbit.visible=inv<=0||Math.floor(t*12)%2===0}
+function step(dt){
+ t+=dt;
+ kioskBunnies.forEach((b,i)=>{const u=b.userData,phase=t*1.35+u.phase,drink=kioskMode===2,sip=drink?Math.max(0,Math.sin(phase*2)):0,vomiting=bunnyVomitT>0;u.arm.rotation.x=drink?-.88-sip*.28:(vomiting?-.55+Math.sin(t*17+i)*.12:-.08);u.cup.rotation.x=drink?-.22-sip*.42:(vomiting?-.95:0);u.head.rotation.x=vomiting?-.62+Math.sin(t*24+i)*.22:(drink?-.16-sip*.12:Math.sin(t*1.8+i)*.025);b.position.y=.018+Math.abs(Math.sin(t*3+i))*.018;u.feet.forEach((f,j)=>{f.rotation.x=drink?Math.sin(phase*2+j)*.04:(vomiting?Math.sin(t*18+j)*.18:0)});if(vomiting){u.vomitEmit=(u.vomitEmit||0)+dt;while(u.vomitEmit>=.16){u.vomitEmit-=.16;bunnyVomitBurst(b)}}else u.vomitEmit=0});
+ bunnyVomitT=Math.max(0,bunnyVomitT-dt);
+ if(kioskMode===0){kioskClock-=dt;if(kioskClock<=0){kioskMode=1;kioskModeT=1.6;paintKioskSign('IMEN KÕIK SISSE!');vacuumEverything()}}
+ else{kioskModeT-=dt;if(kioskMode===1){
+   // Esemed lendavad spiraalis putka luugi poole ja kahanevad sisse imedes.
+   const target=new THREE.Vector3(kiosk.position.x,1.45,-3.7);for(const a of vacuumTargets){const o=a.o;const k=1-Math.max(0,kioskModeT)/2.2;o.position.lerpVectors(a.from,target,Math.min(1,k*k));o.position.y+=Math.sin(t*18+a.phase)*(.12+1-k)*.28;o.rotation.x+=dt*8;o.rotation.y+=dt*11;const f=Math.max(.015,1-k*.98);o.scale.set(a.scale.x*f,a.scale.y*f,a.scale.z*f)}
+   vacuumFX.forEach((r,i)=>{r.rotation.z+=dt*(2+i*.2);r.scale.setScalar(1+Math.sin(t*12+i)*.12);r.material.opacity=.45+.4*Math.sin(t*9+i)});
+   if(kioskModeT<=0){vacuumTargets.forEach(a=>scene.remove(a.o));vacuumTargets=[];vacuumFX.forEach(o=>kiosk.remove(o));vacuumFX=[];kioskMode=2;kioskModeT=8.4;paintKioskSign('MORS + LIHA + LUUD');for(let i=0;i<4;i++)makeCup(-.8+i*.5,1.6)}
+  }else if(kioskMode===2){
+   // Klaasi taga surutavad liha ja kondid kokku; all keerleb valmis morss.
+   const squeeze=(Math.sin(t*5)+1)/2;pressRod.position.y=1.72+squeeze*.48;pressRod.rotation.z=Math.sin(t*2.5)*.035;juiceTank.rotation.y+=dt*2;
+   pressMeat.forEach((m,i)=>{m.position.y=.38+(m.userData.baseY||(.55+(i%4)*.12))*(.45+squeeze*.55);m.scale.y=(m.userData.baseScale||m.scale.y)*(1-squeeze*.48);m.rotation.x+=dt*(i%2?1:-1)*1.4});
+   juiceBits.forEach((m,i)=>{m.position.x=Math.sin(t*2+i*1.7)*.2;m.position.y=.5+Math.sin(t*3+i)*.12;m.rotation.z+=dt*(i%2?2:-2)});
+   if(kioskModeT<=0){
+      // Pärast morssi joomist ajavad jänesed koomiksilikult rohelise joa välja.
+      bunnyVomitT=4.8;kioskBunnies.forEach(b=>{b.userData.vomitEmit=0;bunnyVomitBurst(b)});
+      // 10-sekundiline tsükkel: 1,6 s imemist + 8,4 s müüki.
+      kioskMode=1;kioskModeT=1.6;paintKioskSign('IMEN KÕIK SISSE!');vacuumEverything();
+      kioskCups.forEach(o=>kiosk.remove(o));kioskCups=[];
+      
+     }
+  }}
+ rainT-=dt;if(rainT<=0){rainT=.12;for(let i=0;i<4;i++)makeRainDrop()}deadRainT-=dt;if(deadRainT<=0){deadRainT=1.15+rnd()*.9;makeDeadAnimalDrop()}flash=Math.max(0,flash-dt);bub=Math.max(0,bub-dt);shake=Math.max(0,shake-dt*2.5);inv=Math.max(0,inv-dt);
+ voiceT-=dt;if(voiceT<=0){voiceT=10;bub=1.6;say()}
+ if(keys.ArrowLeft||keys.a)tx-=12*dt;if(keys.ArrowRight||keys.d)tx+=12*dt;if(keys.ArrowUp||keys.w)tz-=10*dt;if(keys.ArrowDown||keys.s)tz+=10*dt;
+ tx=cl(tx,-X,X);tz=cl(tz,4,9);
+ const dx=tx-rabbit.position.x;rabbit.position.x+=dx*Math.min(1,dt*12);rabbit.position.z+=(tz-rabbit.position.z)*Math.min(1,dt*12);rabbit.rotation.z=cl(-dx*.08,-.4,.4);rabbit.position.y=Math.abs(Math.sin(t*10))*.1;animR();
+ if(power>0){power-=dt;pwb.style.width=(power/7*100)+'%';if(power<=0)pwb.style.width='0'}
+ fireT-=dt;if(fireT<=0){fireT=power>0?.085:.12;flash=.05;snd(180,.05,'sawtooth',.03,60);
+  (power>0?[-.2,0,.2]:[0]).forEach(a=>{const vx=Math.sin(a)*60,vz=-Math.cos(a)*60,m=new THREE.Mesh(bg,new THREE.MeshBasicMaterial({color:0xffe566}));m.scale.set(.09,.09,.8);m.position.set(rabbit.position.x+.55,rabbit.position.y+.85,rabbit.position.z-1.9);m.rotation.y=Math.atan2(vx,vz);scene.add(m);bullets.push({m,vx,vz})})}
+ spawnT-=dt;if(spawnT<=0){spawnT=Math.max(.35,1.05-score/600);const big=rnd()<.18,species=Math.floor(rnd()*7),human=rnd()<.22,g=human?makeHuman(big):makeAnimal(big,species);let x=(rnd()*2-1)*X;if(Math.abs(x-3.0)<2.5)x+=(x<3.0?-3.2:3.2);x=cl(x,-X,X);g.position.set(x,0,-48);scene.add(g);enemies.push({g,x,z:-48,sp:(big?4.2:6.5)+Math.min(score,500)*.01+rnd()*1.5,ph:rnd()*6,hp:big?4:1,r:g.userData.r,bs:big?1.7:1,fl:0,ne:false})}
+ for(const b of bullets){b.m.position.x+=b.vx*dt;b.m.position.z+=b.vz*dt;
+  for(const e of enemies){if(Math.hypot(b.m.position.x-e.x,b.m.position.z-e.z)<e.r+.35){b.d=1;hitEnemy(e);break}}
+  if(b.m.position.z<-60||Math.abs(b.m.position.x)>X+14)b.d=1}
+ bullets=bullets.filter(b=>{if(b.d)scene.remove(b.m);return!b.d});
+ forkCd=Math.max(0,forkCd-dt);
+ const nearFork=inv<=0&&forkCd<=0?enemies.filter(e=>Math.hypot(rabbit.position.x-e.x,rabbit.position.z-e.z)<e.r+1.9&&e.z>rabbit.position.z-3.2).sort((a,b)=>Math.abs(a.x-rabbit.position.x)-Math.abs(b.x-rabbit.position.x)).slice(0,2):[];
+ if(nearFork.length){
+  // Mänguline topelttorge kaela kõrgusele sihitud alasse; mõju jääb stiliseerituks.
+  forkCd=.78;rabbit.userData.fork.userData.stab=.62;snd(720,.09,'square',.07,180);snd(130,.16,'sawtooth',.045,55);
+  for(const target of nearFork){const flashOrb=new THREE.Mesh(new THREE.SphereGeometry(.28,8,8),new THREE.MeshBasicMaterial({color:0xffe6a1}));flashOrb.position.set(target.x,1.35,target.z);scene.add(flashOrb);deb.push({o:flashOrb,vx:0,vy:1.4,vz:0,rx:0,ry:0,rz:0,life:.16,l0:.16,floor:0,trail:false,base:.28});kill(target);}
+  hud();shake=Math.max(shake,.45);
+ }
+ for(const e of enemies.slice()){if(!enemies.includes(e))continue;const g=e.g;let w;if(e.injured){e.crawlPhase=(e.crawlPhase||0)+dt*10;const dx=rabbit.position.x-e.x;e.x+=cl(dx,-1,1)*dt*1.25+Math.sin(t*3+e.ph)*.22*dt;e.z+=Math.max(1.0,e.sp*.32)*dt;w=Math.sin(e.crawlPhase+e.ph)*.48;}else{e.z+=e.sp*dt;e.x+=Math.sin(t*2+e.ph)*1.6*dt;w=Math.sin(t*9+e.ph)}
+  // Hoia suured vastased putka ja jäneste järjekorrast eemal, et nad ei kataks jäneseid.
+  const kioskDX=e.x-kiosk.position.x,kioskDZ=e.z+2.0,kioskDist=Math.hypot(kioskDX,kioskDZ);
+  if(kioskDist<3.6){const push=(3.6-kioskDist)*2.2*dt;e.x+=(kioskDX<0?-1:1)*push;e.z-=push*.35;}
+  e.fl=Math.max(0,e.fl-dt);
+  g.position.set(e.x,e.injured?.025+Math.abs(w)*.035:Math.abs(w)*.18,e.z);g.rotation.z=e.injured?-.22+Math.sin(e.crawlPhase)*.12:w*.05;g.scale.set(e.bs*(1+e.fl*1.5),e.bs*(e.injured?.72:1)*(1+e.fl*1.5),e.bs*(1+e.fl*1.5));g.userData.legs.forEach((l,i)=>l.rotation.x=e.injured?Math.sin(e.crawlPhase+(i%2)*Math.PI)*.8:w*(i%2?.6:-.6));g.userData.tail.rotation.y=Math.sin(t*7+e.ph)*.5;
+  if(e.z>13){removeEnemy(e);hurt(true)}}
+ for(const it of items.slice()){it.position.z+=7*dt;it.rotation.y+=dt*4;
+  if(Math.hypot(rabbit.position.x-it.position.x,rabbit.position.z-it.position.z)<1.4){power=7;snd(600,.25,'triangle',.06,1200);scene.remove(it);items.splice(items.indexOf(it),1)}
+  else if(it.position.z>13){scene.remove(it);items.splice(items.indexOf(it),1)}}
+ 
+ for(const d of deb){d.vy-=22*dt;const p=d.o.position;p.x+=d.vx*dt;p.y+=d.vy*dt;p.z+=d.vz*dt;
+  if(p.y<d.floor){p.y=d.floor;if(!d.landed){d.landed=true;d.life=d.rain?22:30;d.l0=d.life}if(Math.abs(d.vy)>2){d.vy*=-.35;d.vx*=.6;d.vz*=.6}else{d.vy=0;d.vx*=.9;d.vz*=.9;d.rx*=.85;d.ry*=.85;d.rz*=.85}}
+  d.o.rotation.x+=d.rx*dt;d.o.rotation.y+=d.ry*dt;d.o.rotation.z+=d.rz*dt;d.life-=dt;
+  if(d.trail&&d.life>d.l0-1.2&&rnd()<.9)blood(p.x,p.y,p.z,(rnd()-.5)*2,rnd()*2,(rnd()-.5)*2);
+  if(d.life<.5)d.o.scale.setScalar(d.base*Math.max(.001,d.life/.5))}
+ deb=deb.filter(d=>{if(d.life<=0)scene.remove(d.o);return d.life>0});
+ for(const s of spr){s.t-=dt;wv.set(0,1.5,.3);s.o.localToWorld(wv);for(let i=0;i<3;i++)blood(wv.x,wv.y,wv.z,(rnd()-.5)*2.5,8+rnd()*5,(rnd()-.5)*2.5);if(rnd()<.2)stain(wv.x+(rnd()-.5)*3,wv.z+(rnd()-.5)*3,.3+rnd()*.5)}
+ spr=spr.filter(s=>s.t>0);
+ if(lives<=0)over()}
+function over(){running=false;stopMusic();if(score>best){best=score;try{localStorage.setItem('best_patrick3d',best)}catch(e){}}
+ msg.textContent='Rebased võitsid! Punkte: '+score+' · Rekord: '+best;$('go').textContent='Uuesti!';menu.style.display='flex';pwb.style.width='0'}
+
+/* render */
+function render(dt){
+ clouds.forEach(c=>{c.position.x+=dt*2;if(c.position.x>60)c.position.x=-60});
+ cam.position.set(rabbit.position.x*.15+(rnd()-.5)*shake,12+(rnd()-.5)*shake,16);cam.lookAt(rabbit.position.x*.15,0,-3);
+ if(bub>0||cbub>0){const custom=cbub>0&&ctext;bubEl.textContent=custom?ctext:'Patrick!';bubEl.style.color=custom?'#222':'#b00020';
+  wv.set(rabbit.position.x,rabbit.position.y+2.6,rabbit.position.z).project(cam);const sx=(wv.x*.5+.5)*innerWidth,sy=(-wv.y*.5+.5)*innerHeight,right=sx<innerWidth-190;
+  bubEl.className=right?'':'l';bubEl.style.display='block';bubEl.style.left=sx+'px';bubEl.style.top=sy+'px';bubEl.style.transform=right?'translate(14px,-100%)':'translate(calc(-100% - 14px),-100%)'}
+ else bubEl.style.display='none';
+ R.render(scene,cam)}
+function loop(ts){requestAnimationFrame(loop);const dt=Math.min(.05,(ts-last)/1000||0);last=ts;if(running)step(dt);else{t+=dt;animR()}cbub=Math.max(0,cbub-dt);render(dt)}
+
+/* input */
+const ray=new THREE.Raycaster(),pl=new THREE.Plane(new THREE.Vector3(0,1,0),0),pv=new THREE.Vector3(),nd=new THREE.Vector2();
+function mv(e){if(!running)return;nd.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(nd,cam);if(ray.ray.intersectPlane(pl,pv)){tx=pv.x;tz=pv.z-3.5}}
+const cv=R.domElement;cv.addEventListener('pointerdown',e=>{mv(e);cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'?e.buttons:true)mv(e)});
+addEventListener('keydown',e=>keys[e.key]=1);addEventListener('keyup',e=>keys[e.key]=0);
+const ti=$('ti');function send(){const v=ti.value.trim().slice(0,60);if(!v)return;ctext=v;cbub=5;ti.value='';ti.blur()}
+$('tb').onclick=send;['keydown','keyup'].forEach(ev=>ti.addEventListener(ev,e=>{if(ev==='keydown'&&e.key==='Enter'){e.preventDefault();send()}e.stopPropagation()}));
+$('go').onclick=()=>{try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}stopMusic();reset();startMusic();say(0);menu.style.display='none';running=true};
+reset();requestAnimationFrame(ts=>{last=ts;loop(ts)});
+</script>
+</body>
+</html>
